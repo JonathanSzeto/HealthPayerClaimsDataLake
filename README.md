@@ -1,1 +1,82 @@
-# HealthPayerClaimsDataLake
+# Health Payer Claims Data Lake
+
+A learning-focused data lake project for health payer claims data. The goal is to gain hands-on experience with modern data engineering tools while building a realistic claims processing and analytics platform.
+
+**Potential future use:** This project may later serve as a consulting portfolio piece or demo.
+
+## Tech Stack
+
+- **Databricks** — Core lakehouse platform (Unity Catalog, Delta Lake, workflows, notebooks)
+- **Terraform** — Infrastructure as Code for Databricks and supporting cloud resources
+- **Docker** — Local development environment (PostgreSQL, supporting services)
+- **Python** — Data generation, ETL logic, utilities
+- **PostgreSQL** — Local relational store / staging or reference data
+
+Additional tools will be added as needed.
+
+## Architecture
+
+The project follows a **medallion architecture**:
+
+| Layer   | Purpose                                      | Format     |
+|---------|----------------------------------------------|------------|
+| Bronze  | Raw / landed claims data (as-received)       | Delta      |
+| Silver  | Cleaned, conformed, and joined data          | Delta      |
+| Gold    | Business-level aggregates and analytics-ready tables | Delta / tables |
+
+### Core Domain Entities (planned)
+
+- Members / Eligibility
+- Medical Claims
+- Pharmacy Claims
+- Providers
+- Reference data (diagnosis codes, procedure codes, etc.)
+
+## Project Structure
+
+```
+.
+├── terraform/          # Infrastructure as Code
+├── docker/             # Docker Compose and related configs
+├── src/python/         # Python modules (data generation, utilities, jobs)
+├── notebooks/          # Databricks notebooks
+├── data/sample/        # Synthetic / sample claims data
+└── docs/               # Architecture diagrams, data models, notes
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Docker & Docker Compose
+- Terraform
+- Databricks account / workspace (for cloud portions)
+- Python 3.10+
+
+### Local Setup
+
+```bash
+# Start local PostgreSQL
+cd docker
+docker compose up -d
+
+# (Additional steps will be added as the project grows)
+```
+
+## Roadmap (high-level)
+
+1. Define data model and medallion architecture
+2. Scaffold Terraform for Databricks
+3. Create synthetic claims data generator
+4. Build bronze ingestion pipeline
+5. Implement silver transformations
+6. Create gold analytics tables
+7. Add data quality checks and documentation
+
+## License
+
+This project is for educational and portfolio purposes.
+
+---
+
+*This is a work in progress. Contributions and suggestions are welcome.*
