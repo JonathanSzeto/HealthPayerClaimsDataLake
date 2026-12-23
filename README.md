@@ -43,6 +43,7 @@ The project follows a **medallion architecture**:
 ├── data/sample/        # Synthetic / sample claims data
 └── docs/               # Architecture diagrams, data models, notes
     └── file_arrival_audit.md   # File catalog / audit trail design
+    └── timezone_and_business_days.md  # UTC storage + local-time business-day notes
 ```
 
 ## File Arrival Catalog

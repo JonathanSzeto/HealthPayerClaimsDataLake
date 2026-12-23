@@ -26,17 +26,19 @@ One row per file. Suggested Delta table (Unity Catalog `control` schema preferre
 | `file_name` | string | Base file name |
 | `size_bytes` | long | Object size |
 | `etag` | string | S3 ETag (or other checksum if available) |
-| `arrival_timestamp` | timestamp | When the file was first observed / written to landing |
+| `arrival_timestamp` | timestamp (UTC) | When the file was first observed / written to landing |
 | `detected_by` | string | `auto_loader`, `s3_event`, `scheduled`, `manual` |
 | `processing_status` | string | `arrived`, `processing`, `success`, `failed`, `quarantined` |
-| `ingested_at` | timestamp | When data was written to Ore/Bronze (nullable) |
+| `ingested_at` | timestamp (UTC) | When data was written to Ore/Bronze (nullable) |
 | `rows_written` | long | Rows ingested (nullable) |
 | `error_message` | string | Failure detail (nullable) |
 | `batch_id` | string | Job / micro-batch identifier |
 | `archive_key` | string | Final location after successful move to archive/ (nullable) |
 | `transfer_metadata` | string | Optional JSON for method-specific details (request ID, HTTP status, SFTP session, etc.) |
-| `created_at` | timestamp | Row insertion time |
-| `updated_at` | timestamp | Last status change |
+| `created_at` | timestamp (UTC) | Row insertion time |
+| `updated_at` | timestamp (UTC) | Last status change |
+
+**Timezone:** All timestamp columns are stored in **UTC**. The Python helper (`src/python/file_catalog.py`) uses `datetime.now(timezone.utc)`. Conversion to a local time zone is deferred to presentation or to downstream rules that need it (see `docs/timezone_and_business_days.md`).
 
 ### Controlled vocabulary for `arrival_method`
 
