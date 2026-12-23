@@ -42,7 +42,15 @@ The project follows a **medallion architecture**:
 ├── notebooks/          # Databricks notebooks
 ├── data/sample/        # Synthetic / sample claims data
 └── docs/               # Architecture diagrams, data models, notes
+    └── file_arrival_audit.md   # File catalog / audit trail design
 ```
+
+## File Arrival Catalog
+
+See [docs/file_arrival_audit.md](docs/file_arrival_audit.md) for the `control.file_arrivals` schema (including `arrival_method`: sftp, api_rest, api_soap, etc.).
+
+Python helper: `src/python/file_catalog.py`  
+Demo notebook: `notebooks/file_arrival_demo.py`
 
 ## Getting Started
 

@@ -1,0 +1,218 @@
+"""
+File arrival catalog helper for the Health Payer Claims Data Lake.
+
+Registers files that land in the Ore layer (S3 landing/ prefixes) into a
+control.file_arrivals Delta table, capturing arrival method and other
+audit metadata.
+
+Intended for learning / simulation. In a real pipeline this would be
+called by the process that writes the object to S3, or by an Auto Loader
+foreachBatch / S3-event consumer.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from pyspark.sql import SparkSession
+from pyspark.sql.types import (
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
+
+# Controlled vocabulary
+ARRIVAL_METHODS = {
+    "sftp",
+    "api_rest",
+    "api_soap",
+    "direct_s3",
+    "manual",
+    "unknown",
+}
+
+DEFAULT_TABLE = "control.file_arrivals"
+
+
+def get_spark() -> SparkSession:
+    """Return the active Spark session (Databricks or local)."""
+    return SparkSession.builder.getOrCreate()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def register_file_arrival(
+    *,
+    source_type: str,
+    arrival_method: str,
+    bucket: str,
+    key: str,
+    file_name: Optional[str] = None,
+    source_identifier: Optional[str] = None,
+    source_endpoint: Optional[str] = None,
+    size_bytes: Optional[int] = None,
+    etag: Optional[str] = None,
+    arrival_timestamp: Optional[datetime] = None,
+    detected_by: str = "manual",
+    transfer_metadata: Optional[dict[str, Any]] = None,
+    table: str = DEFAULT_TABLE,
+    spark: Optional[SparkSession] = None,
+) -> str:
+    """
+    Insert a single file-arrival record into the control table.
+
+    Returns the generated file_id.
+    """
+    if arrival_method not in ARRIVAL_METHODS:
+        raise ValueError(
+            f"arrival_method must be one of {sorted(ARRIVAL_METHODS)}, got {arrival_method!r}"
+        )
+
+    spark = spark or get_spark()
+    file_id = str(uuid.uuid4())
+    now = _now()
+    arrival_ts = arrival_timestamp or now
+
+    if file_name is None:
+        file_name = key.rstrip("/").split("/")[-1]
+
+    row = {
+        "file_id": file_id,
+        "source_type": source_type,
+        "arrival_method": arrival_method,
+        "source_identifier": source_identifier,
+        "source_endpoint": source_endpoint,
+        "bucket": bucket,
+        "key": key,
+        "file_name": file_name,
+        "size_bytes": size_bytes,
+        "etag": etag,
+        "arrival_timestamp": arrival_ts,
+        "detected_by": detected_by,
+        "processing_status": "arrived",
+        "ingested_at": None,
+        "rows_written": None,
+        "error_message": None,
+        "batch_id": None,
+        "archive_key": None,
+        "transfer_metadata": json.dumps(transfer_metadata) if transfer_metadata else None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    schema = StructType(
+        [
+            StructField("file_id", StringType(), False),
+            StructField("source_type", StringType(), False),
+            StructField("arrival_method", StringType(), False),
+            StructField("source_identifier", StringType(), True),
+            StructField("source_endpoint", StringType(), True),
+            StructField("bucket", StringType(), False),
+            StructField("key", StringType(), False),
+            StructField("file_name", StringType(), False),
+            StructField("size_bytes", LongType(), True),
+            StructField("etag", StringType(), True),
+            StructField("arrival_timestamp", TimestampType(), False),
+            StructField("detected_by", StringType(), False),
+            StructField("processing_status", StringType(), False),
+            StructField("ingested_at", TimestampType(), True),
+            StructField("rows_written", LongType(), True),
+            StructField("error_message", StringType(), True),
+            StructField("batch_id", StringType(), True),
+            StructField("archive_key", StringType(), True),
+            StructField("transfer_metadata", StringType(), True),
+            StructField("created_at", TimestampType(), False),
+            StructField("updated_at", TimestampType(), False),
+        ]
+    )
+
+    df = spark.createDataFrame([row], schema=schema)
+
+    # Append mode; table is created on first write if it does not exist
+    (
+        df.write.format("delta")
+        .mode("append")
+        .option("mergeSchema", "true")
+        .saveAsTable(table)
+    )
+
+    return file_id
+
+
+def update_file_status(
+    file_id: str,
+    status: str,
+    *,
+    rows_written: Optional[int] = None,
+    error_message: Optional[str] = None,
+    archive_key: Optional[str] = None,
+    batch_id: Optional[str] = None,
+    table: str = DEFAULT_TABLE,
+    spark: Optional[SparkSession] = None,
+) -> None:
+    """
+    Update processing status (and optional outcome fields) for an existing file.
+    """
+    spark = spark or get_spark()
+    now = _now()
+
+    # Simple Delta update via SQL for clarity in a learning project
+    set_clauses = [
+        f"processing_status = '{status}'",
+        f"updated_at = timestamp '{now.isoformat()}'",
+    ]
+    if status in ("success", "failed", "quarantined"):
+        set_clauses.append(f"ingested_at = timestamp '{now.isoformat()}'")
+    if rows_written is not None:
+        set_clauses.append(f"rows_written = {rows_written}")
+    if error_message is not None:
+        # Basic escaping for the demo
+        escaped = error_message.replace("'", "''")
+        set_clauses.append(f"error_message = '{escaped}'")
+    if archive_key is not None:
+        set_clauses.append(f"archive_key = '{archive_key}'")
+    if batch_id is not None:
+        set_clauses.append(f"batch_id = '{batch_id}'")
+
+    sql = f"""
+        UPDATE {table}
+        SET {', '.join(set_clauses)}
+        WHERE file_id = '{file_id}'
+    """
+    spark.sql(sql)
+
+
+# ---------------------------------------------------------------------------
+# Example usage (run inside a Databricks notebook or with an active Spark session)
+# ---------------------------------------------------------------------------
+if __name__ == "__main__":
+    # These are illustrative; they require a live Spark session and a writable catalog.
+    print("file_catalog helper loaded. Example calls:")
+    print(
+        """
+    from file_catalog import register_file_arrival, update_file_status
+
+    # Simulate an SFTP arrival
+    fid = register_file_arrival(
+        source_type="membership",
+        arrival_method="sftp",
+        source_identifier="eligibility-sftp",
+        source_endpoint="sftp.example.com:/outbound/eligibility/",
+        bucket="health-payer-claims-dev-data-lake",
+        key="landing/sftp/membership/elig_20261223.csv",
+        size_bytes=1_245_678,
+        transfer_metadata={"remote_path": "/outbound/eligibility/elig_20261223.csv"},
+    )
+    print("Registered", fid)
+
+    # Later, after successful ingest
+    update_file_status(fid, "success", rows_written=42_000, archive_key="archive/membership/elig_20261223.csv")
+    """
+    )
