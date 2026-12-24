@@ -5,6 +5,11 @@ Registers files that land in the Ore layer (S3 landing/ prefixes) into a
 control.file_arrivals Delta table, capturing arrival method and other
 audit metadata.
 
+Arrival methods are resolved with a hybrid approach:
+  1. Prefer control.arrival_methods Delta table (if it exists and has active rows)
+  2. Fall back to arrival_methods.json next to this module
+  3. Final fallback to a small hard-coded default set
+
 Intended for learning / simulation. In a real pipeline this would be
 called by the process that writes the object to S3, or by an Auto Loader
 foreachBatch / S3-event consumer.
@@ -15,6 +20,8 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
 from pyspark.sql import SparkSession
@@ -26,8 +33,8 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
-# Controlled vocabulary
-ARRIVAL_METHODS = {
+# Final fallback if neither table nor JSON is available
+_DEFAULT_ARRIVAL_METHODS = {
     "sftp",
     "api_rest",
     "api_soap",
@@ -37,6 +44,8 @@ ARRIVAL_METHODS = {
 }
 
 DEFAULT_TABLE = "control.file_arrivals"
+ARRIVAL_METHODS_TABLE = "control.arrival_methods"
+_JSON_CONFIG = Path(__file__).parent / "arrival_methods.json"
 
 
 def get_spark() -> SparkSession:
@@ -46,6 +55,59 @@ def get_spark() -> SparkSession:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _load_from_json() -> set[str]:
+    """Load arrival methods from the sibling JSON config file."""
+    if not _JSON_CONFIG.exists():
+        return set()
+    try:
+        with open(_JSON_CONFIG, encoding="utf-8") as f:
+            data = json.load(f)
+        methods = data.get("arrival_methods", [])
+        return {m for m in methods if isinstance(m, str) and m.strip()}
+    except (json.JSONDecodeError, OSError):
+        return set()
+
+
+@lru_cache(maxsize=1)
+def get_arrival_methods(spark: Optional[SparkSession] = None) -> set[str]:
+    """
+    Return the current set of allowed arrival methods.
+
+    Resolution order:
+      1. Active rows from control.arrival_methods (if the table exists)
+      2. arrival_methods.json next to this module
+      3. Hard-coded default set
+
+    The result is cached for the lifetime of the process. Call
+    get_arrival_methods.cache_clear() if you need a fresh read.
+    """
+    spark = spark or get_spark()
+
+    # 1. Prefer control table
+    try:
+        if spark.catalog.tableExists(ARRIVAL_METHODS_TABLE):
+            rows = (
+                spark.table(ARRIVAL_METHODS_TABLE)
+                .filter("is_active = true")
+                .select("method")
+                .collect()
+            )
+            methods = {r.method for r in rows if r.method}
+            if methods:
+                return methods
+    except Exception:
+        # Table missing, permission issue, or Spark not fully ready — fall through
+        pass
+
+    # 2. JSON config
+    json_methods = _load_from_json()
+    if json_methods:
+        return json_methods
+
+    # 3. Hard-coded default
+    return set(_DEFAULT_ARRIVAL_METHODS)
 
 
 def register_file_arrival(
@@ -70,12 +132,13 @@ def register_file_arrival(
 
     Returns the generated file_id.
     """
-    if arrival_method not in ARRIVAL_METHODS:
+    spark = spark or get_spark()
+    allowed = get_arrival_methods(spark)
+    if arrival_method not in allowed:
         raise ValueError(
-            f"arrival_method must be one of {sorted(ARRIVAL_METHODS)}, got {arrival_method!r}"
+            f"arrival_method must be one of {sorted(allowed)}, got {arrival_method!r}"
         )
 
-    spark = spark or get_spark()
     file_id = str(uuid.uuid4())
     now = _now()
     arrival_ts = arrival_timestamp or now
@@ -193,11 +256,11 @@ def update_file_status(
 # Example usage (run inside a Databricks notebook or with an active Spark session)
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    # These are illustrative; they require a live Spark session and a writable catalog.
-    print("file_catalog helper loaded. Example calls:")
+    print("file_catalog helper loaded.")
+    print("Allowed methods (current resolution):", sorted(get_arrival_methods()))
     print(
         """
-    from file_catalog import register_file_arrival, update_file_status
+    from file_catalog import register_file_arrival, update_file_status, get_arrival_methods
 
     # Simulate an SFTP arrival
     fid = register_file_arrival(

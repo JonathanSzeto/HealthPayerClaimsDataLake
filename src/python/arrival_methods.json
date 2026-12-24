@@ -1,0 +1,10 @@
+{
+  "arrival_methods": [
+    "sftp",
+    "api_rest",
+    "api_soap",
+    "direct_s3",
+    "manual",
+    "unknown"
+  ]
+}

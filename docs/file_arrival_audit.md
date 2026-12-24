@@ -42,12 +42,24 @@ One row per file. Suggested Delta table (Unity Catalog `control` schema preferre
 
 ### Controlled vocabulary for `arrival_method`
 
+The allowed values are no longer hard-coded only. The helper resolves them with a hybrid approach (see `src/python/file_catalog.py`):
+
+1. **Preferred:** active rows from the control table `control.arrival_methods`  
+   (columns: `method` string, `is_active` boolean, optional `description`).  
+   Adding a new method is an `INSERT` — no library change required.
+2. **Fallback:** `src/python/arrival_methods.json` (used when the table does not exist or is empty).
+3. **Final fallback:** a small hard-coded default set inside the module.
+
+Current default values:
+
 - `sftp` — file downloaded from an SFTP site and placed in landing
 - `api_rest` — response body from a REST API call
 - `api_soap` — response body from a SOAP API call
 - `direct_s3` — uploaded directly to the bucket (CLI, console, another process)
 - `manual` — human-placed file for testing
 - `unknown` — not specified
+
+The resolved set is cached for the process lifetime. Call `get_arrival_methods.cache_clear()` if you need an immediate refresh after updating the table or JSON.
 
 ## Capture approaches
 

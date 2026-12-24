@@ -20,9 +20,9 @@
 import sys
 sys.path.append("/Workspace/Repos/<your-user>/HealthPayerClaimsDataLake/src/python")  # adjust as needed
 
-from file_catalog import register_file_arrival, update_file_status, ARRIVAL_METHODS
+from file_catalog import register_file_arrival, update_file_status, get_arrival_methods
 
-print("Supported arrival methods:", sorted(ARRIVAL_METHODS))
+print("Supported arrival methods:", sorted(get_arrival_methods()))
 
 # COMMAND ----------
 
