@@ -125,6 +125,27 @@ The S3 bucket, prefixes, versioning, encryption, and archive lifecycle already e
 
 Optional later addition: S3 event notification on `landing/` → SQS so an external consumer can register arrivals even if the Databricks job is delayed.
 
+## Governance gap: S3 lifecycle / retention events
+
+The Terraform lifecycle configuration on `archive/` (transitions to STANDARD_IA, GLACIER_IR, GLACIER, and eventual expiration after ~7 years) is **not** reflected in `control.file_arrivals`.
+
+- The table records that a file was moved to the archive prefix (`archive_key`) after successful ingestion.
+- It does **not** record subsequent storage-class transitions or the final deletion of the object.
+- Those actions are performed asynchronously by S3 and currently leave no trace in the control table.
+
+**Why this matters for real use**  
+In a production health-payer (or any regulated) environment this is a governance gap. Retention policies, legal holds, and audit requests often require evidence of:
+- when a file became colder (e.g., moved to Glacier), and
+- when it was finally deleted.
+
+Without that linkage, the only sources of truth are S3 Inventory reports, CloudTrail, or the lifecycle rule itself—none of which are joined to the file-level processing audit trail.
+
+**If the project is adapted for real work**, this should be closed by one of:
+- S3 Event Notifications / EventBridge for lifecycle events (`LifecycleTransition`, `LifecycleExpiration`, `ObjectRemoved`) → SQS → a consumer that writes to `file_arrivals` or a dedicated `control.file_retention_events` table, or
+- Periodic reconciliation against S3 Inventory reports.
+
+Until then, treat `file_arrivals` as an **ingestion and processing** catalog only; do not rely on it for storage-retention evidence.
+
 ## Next implementation steps
 
 1. Create the Delta table (notebook or SQL).
