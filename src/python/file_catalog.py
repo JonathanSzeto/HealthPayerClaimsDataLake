@@ -10,6 +10,12 @@ Arrival methods are resolved with a hybrid approach:
   2. Fall back to arrival_methods.json next to this module
   3. Final fallback to a small hard-coded default set
 
+Schema management:
+  - FILE_ARRIVALS_SCHEMA is the module-level source of truth for the DataFrame.
+  - ensure_file_arrivals_table() issues CREATE TABLE IF NOT EXISTS so the
+    catalog entry (with comments) exists even before the first write.
+  - Writes still use mergeSchema=true so experimental column additions remain easy.
+
 Intended for learning / simulation. In a real pipeline this would be
 called by the process that writes the object to S3, or by an Auto Loader
 foreachBatch / S3-event consumer.
@@ -31,6 +37,35 @@ from pyspark.sql.types import (
     StructField,
     StructType,
     TimestampType,
+)
+
+# ---------------------------------------------------------------------------
+# Schema (module-level so it is easy to find by searching the codebase)
+# ---------------------------------------------------------------------------
+FILE_ARRIVALS_SCHEMA = StructType(
+    [
+        StructField("file_id", StringType(), False, metadata={"comment": "Surrogate key (UUID)"}),
+        StructField("source_type", StringType(), False, metadata={"comment": "Business domain (membership, claims_csv, etc.)"}),
+        StructField("arrival_method", StringType(), False, metadata={"comment": "How the file arrived (sftp, api_rest, api_soap, ...)"}),
+        StructField("source_identifier", StringType(), True, metadata={"comment": "Logical source name"}),
+        StructField("source_endpoint", StringType(), True, metadata={"comment": "SFTP path, API URL, etc."}),
+        StructField("bucket", StringType(), False, metadata={"comment": "S3 bucket"}),
+        StructField("key", StringType(), False, metadata={"comment": "Full S3 object key"}),
+        StructField("file_name", StringType(), False, metadata={"comment": "Base file name"}),
+        StructField("size_bytes", LongType(), True, metadata={"comment": "Object size in bytes"}),
+        StructField("etag", StringType(), True, metadata={"comment": "S3 ETag or other checksum"}),
+        StructField("arrival_timestamp", TimestampType(), False, metadata={"comment": "When first observed (UTC)"}),
+        StructField("detected_by", StringType(), False, metadata={"comment": "auto_loader | s3_event | scheduled | manual"}),
+        StructField("processing_status", StringType(), False, metadata={"comment": "arrived | processing | success | failed | quarantined"}),
+        StructField("ingested_at", TimestampType(), True, metadata={"comment": "When data was written to Ore/Bronze (UTC)"}),
+        StructField("rows_written", LongType(), True, metadata={"comment": "Rows ingested"}),
+        StructField("error_message", StringType(), True, metadata={"comment": "Failure detail"}),
+        StructField("batch_id", StringType(), True, metadata={"comment": "Job / micro-batch identifier"}),
+        StructField("archive_key", StringType(), True, metadata={"comment": "Final location after move to archive/"}),
+        StructField("transfer_metadata", StringType(), True, metadata={"comment": "JSON for method-specific details"}),
+        StructField("created_at", TimestampType(), False, metadata={"comment": "Row insertion time (UTC)"}),
+        StructField("updated_at", TimestampType(), False, metadata={"comment": "Last status change (UTC)"}),
+    ]
 )
 
 # Final fallback if neither table nor JSON is available
@@ -55,6 +90,41 @@ def get_spark() -> SparkSession:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def ensure_file_arrivals_table(
+    table: str = DEFAULT_TABLE,
+    spark: Optional[SparkSession] = None,
+) -> None:
+    """
+    Create the file_arrivals table if it does not already exist.
+
+    Uses CREATE TABLE IF NOT EXISTS so the catalog entry (with column
+    comments) is present even before the first data write. Safe to call
+    repeatedly.
+    """
+    spark = spark or get_spark()
+
+    # Build a simple CREATE TABLE statement from the StructType.
+    # Comments are taken from field metadata when present.
+    col_defs = []
+    for field in FILE_ARRIVALS_SCHEMA.fields:
+        nullability = "" if field.nullable else " NOT NULL"
+        comment = ""
+        if field.metadata and "comment" in field.metadata:
+            # Escape single quotes for SQL
+            safe_comment = field.metadata["comment"].replace("'", "''")
+            comment = f" COMMENT '{safe_comment}'"
+        col_defs.append(f"{field.name} {field.dataType.simpleString().upper()}{nullability}{comment}")
+
+    ddl = f"""
+        CREATE TABLE IF NOT EXISTS {table} (
+            {", ".join(col_defs)}
+        )
+        USING DELTA
+        COMMENT 'Catalog of files that have arrived in the Ore landing zone'
+    """
+    spark.sql(ddl)
 
 
 def _load_from_json() -> set[str]:
@@ -130,9 +200,12 @@ def register_file_arrival(
     """
     Insert a single file-arrival record into the control table.
 
+    Ensures the table exists first, then appends the row.
     Returns the generated file_id.
     """
     spark = spark or get_spark()
+    ensure_file_arrivals_table(table, spark)
+
     allowed = get_arrival_methods(spark)
     if arrival_method not in allowed:
         raise ValueError(
@@ -170,35 +243,9 @@ def register_file_arrival(
         "updated_at": now,
     }
 
-    schema = StructType(
-        [
-            StructField("file_id", StringType(), False),
-            StructField("source_type", StringType(), False),
-            StructField("arrival_method", StringType(), False),
-            StructField("source_identifier", StringType(), True),
-            StructField("source_endpoint", StringType(), True),
-            StructField("bucket", StringType(), False),
-            StructField("key", StringType(), False),
-            StructField("file_name", StringType(), False),
-            StructField("size_bytes", LongType(), True),
-            StructField("etag", StringType(), True),
-            StructField("arrival_timestamp", TimestampType(), False),
-            StructField("detected_by", StringType(), False),
-            StructField("processing_status", StringType(), False),
-            StructField("ingested_at", TimestampType(), True),
-            StructField("rows_written", LongType(), True),
-            StructField("error_message", StringType(), True),
-            StructField("batch_id", StringType(), True),
-            StructField("archive_key", StringType(), True),
-            StructField("transfer_metadata", StringType(), True),
-            StructField("created_at", TimestampType(), False),
-            StructField("updated_at", TimestampType(), False),
-        ]
-    )
+    df = spark.createDataFrame([row], schema=FILE_ARRIVALS_SCHEMA)
 
-    df = spark.createDataFrame([row], schema=schema)
-
-    # Append mode; table is created on first write if it does not exist
+    # Append; mergeSchema remains enabled for easy experimentation
     (
         df.write.format("delta")
         .mode("append")
@@ -258,9 +305,18 @@ def update_file_status(
 if __name__ == "__main__":
     print("file_catalog helper loaded.")
     print("Allowed methods (current resolution):", sorted(get_arrival_methods()))
+    print("Schema fields:", [f.name for f in FILE_ARRIVALS_SCHEMA.fields])
     print(
         """
-    from file_catalog import register_file_arrival, update_file_status, get_arrival_methods
+    from file_catalog import (
+        register_file_arrival,
+        update_file_status,
+        get_arrival_methods,
+        ensure_file_arrivals_table,
+        FILE_ARRIVALS_SCHEMA,
+    )
+
+    ensure_file_arrivals_table()
 
     # Simulate an SFTP arrival
     fid = register_file_arrival(

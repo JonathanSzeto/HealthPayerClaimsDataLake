@@ -10,6 +10,18 @@ Provide an immutable, queryable record of every file that lands in the Ore layer
 
 This is intentionally lightweight for a learning project but structured so it can grow into a production control table.
 
+## Schema management
+
+The table schema is defined in two coordinated places so it is easy to discover:
+
+- **Module-level constant** `FILE_ARRIVALS_SCHEMA` in `src/python/file_catalog.py`  
+  (search the codebase for this name or for `StructType`).
+- **`ensure_file_arrivals_table()`** helper that issues `CREATE TABLE IF NOT EXISTS`  
+  (including column comments taken from the StructType metadata).  
+  Calling it is idempotent and makes the table visible in the catalog before any data is written.
+
+Writes continue to use `mergeSchema=true` so you can still experiment with additional columns without a manual `ALTER TABLE`. In a stricter production setting you would typically make the DDL the sole source of truth and turn mergeSchema off.
+
 ## Control table: `control.file_arrivals`
 
 One row per file. Suggested Delta table (Unity Catalog `control` schema preferred; `hive_metastore` is fine for early work).
