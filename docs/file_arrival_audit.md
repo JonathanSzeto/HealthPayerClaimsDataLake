@@ -52,6 +52,19 @@ One row per file. Suggested Delta table (Unity Catalog `control` schema preferre
 
 **Timezone:** All timestamp columns are stored in **UTC**. The Python helper (`src/python/file_catalog.py`) uses `datetime.now(timezone.utc)`. Conversion to a local time zone is deferred to presentation or to downstream rules that need it (see `docs/timezone_and_business_days.md`).
 
+### Keys
+
+| Role | Columns | Notes |
+|------|---------|-------|
+| **Surrogate primary key** | `file_id` | UUID generated at registration time. Always unique. Preferred for joins and updates because it never changes. |
+| **Candidate natural key** | `bucket` + `key` | Identifies the S3 object. Unique at a point in time for a given key. |
+| **Stronger candidate natural key** | `bucket` + `key` + `etag` | Distinguishes different content written to the same key (useful when objects are overwritten). |
+| **Practical alternate** | `bucket` + `key` + `arrival_timestamp` | Works when the same key can be re-delivered and you want each arrival event recorded separately. |
+
+**Versioning caveat:** The data-lake bucket has S3 versioning enabled. If an object is overwritten, the same `bucket` + `key` can represent multiple versions. In that case `bucket` + `key` alone is not strictly unique over time. Capturing the S3 `version_id` (not currently in the schema) would make `bucket` + `key` + `version_id` a true natural key.
+
+**Current choice:** The table uses the surrogate `file_id` as its primary identifier. The natural-key candidates above are documented for future use (deduplication logic, late-arriving file matching, or if a unique constraint is added later). No unique constraint is enforced in the current learning implementation.
+
 ### Controlled vocabulary for `arrival_method`
 
 The allowed values are no longer hard-coded only. The helper resolves them with a hybrid approach (see `src/python/file_catalog.py`):
