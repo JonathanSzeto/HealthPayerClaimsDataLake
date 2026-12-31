@@ -42,8 +42,9 @@ The project follows a **medallion architecture**:
 ├── notebooks/          # Databricks notebooks
 ├── data/sample/        # Synthetic / sample claims data
 └── docs/               # Architecture diagrams, data models, notes
-    └── file_arrival_audit.md   # File catalog / audit trail design
-    └── timezone_and_business_days.md  # UTC storage + local-time business-day notes
+    ├── file_arrival_audit.md          # File catalog / audit trail design
+    ├── timezone_and_business_days.md  # UTC storage + local-time business-day notes
+    └── npi_ingestion.md               # CMS NPI / NPPES design note
 ```
 
 ## File Arrival Catalog
@@ -52,6 +53,12 @@ See [docs/file_arrival_audit.md](docs/file_arrival_audit.md) for the `control.fi
 
 Python helper: `src/python/file_catalog.py`  
 Demo notebook: `notebooks/file_arrival_demo.py`
+
+## NPI Registry (CMS NPPES)
+
+See [docs/npi_ingestion.md](docs/npi_ingestion.md) for the design of landing the public CMS NPI registry into Ore and Bronze.
+
+Downloader + registration script: `src/python/download_npi.py`
 
 ## Getting Started
 
