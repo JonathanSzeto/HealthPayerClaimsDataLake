@@ -42,6 +42,7 @@ The project follows a **medallion architecture**:
 ├── notebooks/          # Databricks notebooks
 ├── data/sample/        # Synthetic / sample claims data
 └── docs/               # Architecture diagrams, data models, notes
+    ├── backlog.md                      # Deferred / future items (project backlog)
     ├── file_arrival_audit.md          # File catalog / audit trail design
     ├── timezone_and_business_days.md  # UTC storage + local-time business-day notes
     └── npi_ingestion.md               # CMS NPI / NPPES design note
@@ -59,6 +60,10 @@ Demo notebook: `notebooks/file_arrival_demo.py`
 See [docs/npi_ingestion.md](docs/npi_ingestion.md) for the design of landing the public CMS NPI registry into Ore and Bronze.
 
 Downloader + registration script: `src/python/download_npi.py`
+
+## Backlog
+
+Deferred and future items are tracked in [docs/backlog.md](docs/backlog.md).
 
 ## Getting Started
 
