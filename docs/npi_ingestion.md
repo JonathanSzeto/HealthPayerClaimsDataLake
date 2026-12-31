@@ -75,6 +75,14 @@ Row-level cleaning, taxonomy normalization, and state-specific rules belong in S
 2. **Later**: Add weekly incrementals and the deactivation file if change tracking or more frequent updates become useful.
 3. The public NPI Registry API (https://npiregistry.cms.hhs.gov/) is available for single lookups but is not suitable for bulk ingestion.
 
+## Configuration note (deferred)
+
+The downloader currently hardcodes the CMS index URL and the default monthly file URL (`CMS_NPI_INDEX` and `DEFAULT_MONTHLY_URL` in `src/python/download_npi.py`).
+
+**Decision (2026-12-31):** Leave the values hardcoded for now. Externalizing them into a configuration file (JSON, YAML, environment variables, or a control table) is a reasonable production practice because CMS could change the URL or file-naming pattern. However, creating a dedicated config file at this stage risks proliferating multiple small configuration files as the project grows, which can become as much of a maintenance burden as embedded constants.
+
+**Revisit later** once the project has more sources and a clearer overall configuration strategy (e.g., a single shared config, environment-variable overrides, or a Databricks control table for source metadata). Until then, a code change is acceptable if the CMS URL moves.
+
 ## Related artifacts
 
 - Python downloader + registration helper: `src/python/download_npi.py`
