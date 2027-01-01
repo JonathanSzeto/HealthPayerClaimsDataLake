@@ -23,12 +23,16 @@ from pathlib import Path
 from typing import Optional
 from urllib.request import urlopen, Request
 
+# Optional imports so the module can be imported / dry-run without every
+# dependency present. Failures are raised only when the corresponding
+# functionality is actually used.
+# Re-examine for real work: prefer explicit required dependencies
+# (requirements.txt / cluster libraries) so missing packages fail at import.
 try:
     import boto3
 except ImportError:
     boto3 = None  # type: ignore
 
-# Import registration helper when Spark is available
 try:
     from file_catalog import register_file_arrival
 except ImportError:
