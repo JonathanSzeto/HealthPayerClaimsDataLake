@@ -60,6 +60,11 @@ Add new items here when we defer them. Date the entry and include a short ration
   Start with the monthly full replacement. Add weekly deltas and the deactivation file later if change tracking is needed.  
   See `docs/npi_ingestion.md` → Update strategy.
 
+- **[2027-01-01] Optional imports in download_npi.py**  
+  `boto3` and `file_catalog.register_file_arrival` are imported inside try/except so the module can be imported or dry-run without those dependencies. Failures are deferred until the functionality is used.  
+  Acceptable for a learning project. For real work, prefer declaring them as required dependencies so a missing package fails at import time.  
+  See comment in `src/python/download_npi.py`.
+
 - **[next steps from design] Bronze notebook/job for NPI**  
   Read the landed ZIP / main CSV, light type casting + metadata, write `bronze.npi_providers`, call `update_file_status`, move to archive.
 
@@ -113,5 +118,5 @@ Add new items here when we defer them. Date the entry and include a short ration
 
 ---
 
-*Last updated: 2026-12-31*  
+*Last updated: 2027-01-01*  
 *Add new deferred items at the top of the relevant section with a date.*
